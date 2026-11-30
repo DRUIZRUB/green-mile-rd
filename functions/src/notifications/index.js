@@ -2,6 +2,7 @@
 
 const nodemailer = require('nodemailer');
 const { getConfig, isEmailConfigured, isWhatsAppConfigured } = require('../config');
+const push = require('./push');
 
 /**
  * Servicio de Notificaciones Automáticas de Green Mile Construction RD
@@ -194,9 +195,12 @@ async function notifyOwnerSettlement({ booking, ownerEmail, ownerPhone }) {
   return { email: emailRes, whatsapp: waRes };
 }
 
-module.exports = {
-  sendEmail,
-  sendWhatsAppText,
-  notifyInvoiceIssued,
-  notifyOwnerSettlement
-};
+module.exports = Object.assign(
+  {
+    sendEmail,
+    sendWhatsAppText,
+    notifyInvoiceIssued,
+    notifyOwnerSettlement
+  },
+  push
+);

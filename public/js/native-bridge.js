@@ -44,10 +44,12 @@
   function getEnvironmentInfo() {
     const native = isNativeApp();
     const bgPlugin = native ? getPlugin('BackgroundGeolocation') : null;
+    const pushPlugin = native ? getPlugin('PushNotifications') : null;
     return {
       isNative: native,
       platform: getPlatform(),
       supportsBackgroundGps: Boolean(native && bgPlugin),
+      supportsPushNotifications: Boolean((native && pushPlugin) || ('Notification' in global && 'serviceWorker' in navigator)),
       supportsWakeLock: Boolean(navigator && 'wakeLock' in navigator),
       isStandalonePwa: Boolean(
         (global.matchMedia && global.matchMedia('(display-mode: standalone)').matches) ||

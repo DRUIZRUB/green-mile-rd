@@ -41,6 +41,9 @@
       "style": "DARK",
       "backgroundColor": "#0D223A",
       "overlaysWebView": false
+    },
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
     }
   }
 }

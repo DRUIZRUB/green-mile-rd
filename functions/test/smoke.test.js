@@ -215,7 +215,59 @@ async function run() {
   assert.strictEqual(imp.getFulfillmentMeta({ fulfillment: 'import_air', originCountry: 'EE. UU.' }).isImport, true);
   assert.strictEqual(imp.getFulfillmentMeta({ fulfillment: 'import_sea', originCountry: 'Asia' }).mode, 'sea');
 
-  console.log('✅ ALL BACKEND & IMPORT ENGINE TESTS PASSED (CORS + Payments + XMLDSig e-CF + Webhooks + Landed Cost DGA)!');
+  console.log('6. Verificando servicio de Notificaciones Push (FCM Android/iOS/WebPush alta prioridad + limpieza de tokens)...');
+  const push = require('../src/notifications/push');
+  assert.strictEqual(health.notifications.pushReady, true);
+  assert.strictEqual(push.hashTokenId('sample-token-12345678901234567890').length, 32);
+
+  const builtPush = push.buildMulticastPayload(['fcm_token_example_12345678901234567890'], {
+    title: '🚚 Tu excavadora va en camino',
+    body: 'CAT 320D en ruta hacia Santo Domingo • ETA ~18 min',
+    url: '/tracking.html?booking=998877',
+    type: 'tracking_status',
+    data: { bookingId: 998877 }
+  });
+  assert.strictEqual(builtPush.android.priority, 'high');
+  assert.strictEqual(builtPush.android.notification.channelId, 'green_mile_alerts');
+  assert.strictEqual(builtPush.android.notification.visibility, 'public');
+  assert.strictEqual(builtPush.apns.headers['apns-priority'], '10');
+  assert.strictEqual(builtPush.apns.payload.aps['content-available'], 1);
+  assert.strictEqual(builtPush.webpush.headers.Urgency, 'high');
+  assert.strictEqual(builtPush.webpush.notification.requireInteraction, true);
+  assert.strictEqual(builtPush.data.bookingId, '998877', 'FCM data values must be stringified');
+
+  // Simular envío multicast con 1 éxito y 1 token expirado
+  const cleanedIds = [];
+  const fakeDb = {
+    collection: () => ({
+      doc: (id) => ({
+        set: async (data) => { cleanedIds.push({ id, active: data.active }); }
+      })
+    })
+  };
+  const fakeMessaging = {
+    sendEachForMulticast: async (msg) => ({
+      successCount: 1,
+      failureCount: 1,
+      responses: [
+        { success: true, messageId: 'projects/test/messages/1' },
+        { success: false, error: { code: 'messaging/registration-token-not-registered' } }
+      ]
+    })
+  };
+  const sendRes = await push.sendPushToTokens(
+    fakeDb,
+    ['valid_token_12345678901234567890', 'expired_token_12345678901234567890'],
+    { title: 'Test', body: 'Body' },
+    fakeMessaging
+  );
+  assert.strictEqual(sendRes.sent, 1);
+  assert.strictEqual(sendRes.failed, 1);
+  assert.strictEqual(sendRes.cleaned, 1);
+  assert.strictEqual(cleanedIds.length, 1);
+  assert.strictEqual(cleanedIds[0].active, false);
+
+  console.log('✅ ALL BACKEND, PUSH & IMPORT ENGINE TESTS PASSED (CORS + Payments + XMLDSig e-CF + Webhooks + Landed Cost DGA + FCM Push)!');
 }
 
 run().catch((err) => {

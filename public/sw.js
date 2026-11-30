@@ -1,5 +1,5 @@
 /* Green Mile RD — Service Worker (PWA Shell + Network-First Freshness) */
-const CACHE_NAME = 'green-mile-rd-v11';
+const CACHE_NAME = 'green-mile-rd-v12';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const CORE_ASSETS = [
   './js/import-engine.js?v=20261122-11',
   './js/geo-map.js?v=20261122-11',
   './js/native-bridge.js?v=20261122-11',
+  './js/push-notifications.js?v=20261130-1',
   './js/contrato-page.js?v=20261122-11',
   './js/producto-page.js?v=20261122-11',
   './js/tracking-page.js?v=20261122-11',
@@ -61,5 +62,52 @@ self.addEventListener('fetch', (event) => {
         return res;
       })
       .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
+  );
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch (_) {
+    payload = { notification: { title: 'Green Mile RD', body: event.data ? event.data.text() : '' } };
+  }
+  const notif = payload.notification || {};
+  const data = payload.data || {};
+  const title = notif.title || data.title || 'Green Mile Construction RD';
+  const body = notif.body || data.body || 'Tienes una nueva notificación.';
+  const url = data.url || data.absoluteUrl || '/index.html?tab=profile';
+
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: notif.icon || '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      vibrate: [200, 100, 200],
+      requireInteraction: true,
+      renotify: true,
+      tag: data.tag || data.type || 'green-mile-alert',
+      data: { url }
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const rawUrl = (event.notification && event.notification.data && event.notification.data.url) || '/index.html?tab=profile';
+  const targetUrl = new URL(rawUrl, self.location.origin).href;
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if (client.url && client.url.startsWith(self.location.origin) && 'focus' in client) {
+          if ('navigate' in client) {
+            return client.navigate(targetUrl).then((c) => (c ? c.focus() : client.focus())).catch(() => client.focus());
+          }
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow ? self.clients.openWindow(targetUrl) : null;
+    })
   );
 });

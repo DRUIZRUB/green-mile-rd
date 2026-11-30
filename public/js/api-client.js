@@ -156,6 +156,49 @@
     return Object.assign({ ok: res.ok }, res.data || { error: res.error });
   }
 
+  async function registerPushToken({ token, platform, role, isAdmin = false, ownerId = '', rncDigits = '', phoneDigits = '', bookingIds = [], deviceLabel = '', adminPin = null }) {
+    const res = await requestJson('/push/register', {
+      method: 'POST',
+      body: { token, platform, role, isAdmin, ownerId, rncDigits, phoneDigits, bookingIds, deviceLabel },
+      adminPin,
+      timeoutMs: 12000
+    });
+    if (res.unreachable) return { ok: false, unreachable: true, error: res.error };
+    return Object.assign({ ok: res.ok }, res.data || { error: res.error });
+  }
+
+  async function unregisterPushToken(token) {
+    const res = await requestJson('/push/unregister', {
+      method: 'POST',
+      body: { token },
+      timeoutMs: 10000
+    });
+    if (res.unreachable) return { ok: false, unreachable: true, error: res.error };
+    return Object.assign({ ok: res.ok }, res.data || { error: res.error });
+  }
+
+  async function sendTestPush({ token = '', title = '', body = '', url = '', adminPin = null } = {}) {
+    const res = await requestJson('/push/test', {
+      method: 'POST',
+      body: { token, title, body, url },
+      adminPin,
+      timeoutMs: 15000
+    });
+    if (res.unreachable) return { ok: false, unreachable: true, error: res.error };
+    return Object.assign({ ok: res.ok }, res.data || { error: res.error });
+  }
+
+  async function sendAdminPush({ audience = 'all', title, body, url = '/index.html?tab=profile', bookingId = '', ownerId = '', adminPin }) {
+    const res = await requestJson('/push/send', {
+      method: 'POST',
+      body: { audience, title, body, url, bookingId, ownerId },
+      adminPin,
+      timeoutMs: 15000
+    });
+    if (res.unreachable) return { ok: false, unreachable: true, error: res.error };
+    return Object.assign({ ok: res.ok }, res.data || { error: res.error });
+  }
+
   global.GM_API = {
     DEFAULT_CLOUD_FN_URL,
     getApiBaseUrl,
@@ -167,6 +210,10 @@
     getXmlDownloadUrl,
     voidOrder,
     notifyGovDossier,
-    notifyOwnerSettlement
+    notifyOwnerSettlement,
+    registerPushToken,
+    unregisterPushToken,
+    sendTestPush,
+    sendAdminPush
   };
 })(window);

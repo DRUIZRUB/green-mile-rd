@@ -96,6 +96,7 @@
           <p id="topbarSubtitle">Operación centralizada • Facturación e-CF (DGII) • Tesorería y Liquidaciones</p>
         </div>
         <div class="topbar-actions">
+          <button type="button" class="btn btn-ghost" id="btnAdminPush" onclick="window.GM_ADMIN.toggleAdminPush()">🔔 Alertas Push</button>
           <button type="button" class="btn btn-ghost" onclick="window.GM_ADMIN.export607()">📥 607 DGII</button>
           <button type="button" class="btn btn-ghost" onclick="window.GM_ADMIN.export606()">📥 606 DGII</button>
           <button type="button" class="btn btn-primary" onclick="window.GM_ADMIN.openNewInvoiceModal()">+ Nueva Factura / Orden</button>
@@ -297,12 +298,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-storage-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
   <script src="js/catalog-data.js?v=20261122-11"></script>
   <script src="js/firebase-config.js?v=20261122-11"></script>
+  <script src="js/native-bridge.js?v=20261122-11"></script>
   <script src="js/dgii-validator.js?v=20261122-11"></script>
   <script src="js/billing-engine.js?v=20261122-11"></script>
   <script src="js/import-engine.js?v=20261122-11"></script>
-  <script src="js/api-client.js?v=20261122-11"></script>
-  <script src="js/admin-app.js?v=20261122-11"></script>
+  <script src="js/api-client.js?v=20261130-1"></script>
+  <script src="js/push-notifications.js?v=20261130-1"></script>
+  <script src="js/admin-app.js?v=20261130-1"></script>
 </body>
 </html>

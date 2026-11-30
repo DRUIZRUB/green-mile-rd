@@ -3,11 +3,29 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { onRequest } = require('firebase-functions/v2/https');
+const {
+  onDocumentCreated,
+  onDocumentUpdated,
+  onDocumentWritten
+} = require('firebase-functions/v2/firestore');
 const admin = require('firebase-admin');
 const { getConfig, getPublicHealthStatus, isOriginAllowed } = require('./src/config');
 const { chargeCard, voidCardTransaction, verifyWebhookSignature } = require('./src/payments');
 const { issueEcfForBooking, queryDgiiTrackStatus } = require('./src/dgii/ecf-service');
-const { notifyInvoiceIssued, notifyOwnerSettlement } = require('./src/notifications');
+const {
+  notifyInvoiceIssued,
+  notifyOwnerSettlement,
+  registerPushToken,
+  unregisterPushToken,
+  sendPushToTokens,
+  sendPushToAudience,
+  notifyPushBookingCreated,
+  notifyPushBookingStatus,
+  notifyPushTrackingStatus,
+  notifyPushImportEvent,
+  notifyPushProductChat,
+  notifyPushOwnerSettlement
+} = require('./src/notifications');
 
 if (!admin.apps.length) {
   const isCloudRuntime = Boolean(process.env.K_SERVICE || process.env.FUNCTION_TARGET);
@@ -357,10 +375,95 @@ exports.api = onRequest(
           ownerEmail,
           ownerPhone: booking.ownerPhone
         });
-        return sendJson(res, 200, { ok: true, notifications: notifyRes });
+        const pushRes = await notifyPushOwnerSettlement(db, booking).catch((err) => ({
+          sent: 0,
+          error: err.message
+        }));
+        return sendJson(res, 200, { ok: true, notifications: Object.assign({}, notifyRes, { push: pushRes }) });
       }
 
-      /* 9. WEBHOOK DE CONCILIACIÓN ASÍNCRONA DE PASARELAS (FAIL-CLOSED) */
+      /* 9. NOTIFICACIONES PUSH (REGISTRO DE TOKEN, PRUEBA Y ENVÍO ADMINISTRATIVO) */
+      if (method === 'POST' && rawPath === '/push/register') {
+        const body = req.body || {};
+        const isAdminReq = body.role === 'admin' || body.isAdmin === true;
+        if (isAdminReq && !(await verifyAdminAuth(req))) {
+          return sendJson(res, 401, { ok: false, error: 'PIN administrativo requerido para registrar dispositivo como Admin.' });
+        }
+        const regRes = await registerPushToken(db, Object.assign({}, body, { isAdmin: isAdminReq }));
+        if (!regRes.ok) {
+          return sendJson(res, 400, regRes);
+        }
+        return sendJson(res, 200, regRes);
+      }
+
+      if (method === 'POST' && rawPath === '/push/unregister') {
+        const { token } = req.body || {};
+        const unregRes = await unregisterPushToken(db, token);
+        if (!unregRes.ok) return sendJson(res, 400, unregRes);
+        return sendJson(res, 200, unregRes);
+      }
+
+      if (method === 'POST' && rawPath === '/push/test') {
+        const body = req.body || {};
+        const title = body.title || '🔔 Prueba Push — Green Mile RD';
+        const message = body.body || '¡Las notificaciones en el teléfono y pantalla bloqueada funcionan correctamente!';
+        const url = body.url || '/index.html?tab=profile';
+
+        if (body.token) {
+          const pushRes = await sendPushToTokens(db, [body.token], {
+            title,
+            body: message,
+            url,
+            type: 'test_push',
+            tag: 'gm-test-push'
+          });
+          return sendJson(res, 200, { ok: true, push: pushRes });
+        }
+
+        if (!(await verifyAdminAuth(req))) {
+          return sendJson(res, 401, { ok: false, error: 'Envía tu token de dispositivo o autentícate como administrador.' });
+        }
+        const pushRes = await sendPushToAudience(db, { audience: 'admins' }, {
+          title,
+          body: message,
+          url: '/admin.html',
+          type: 'test_push',
+          tag: 'gm-test-push'
+        });
+        return sendJson(res, 200, { ok: true, push: pushRes });
+      }
+
+      if (method === 'POST' && rawPath === '/push/send') {
+        if (!(await verifyAdminAuth(req))) {
+          return sendJson(res, 401, { ok: false, error: 'Autorización administrativa requerida.' });
+        }
+        const body = req.body || {};
+        if (!body.title || !body.body) {
+          return sendJson(res, 400, { ok: false, error: 'Se requieren title y body para enviar la notificación.' });
+        }
+        const pushRes = await sendPushToAudience(
+          db,
+          {
+            audience: body.audience || 'all',
+            ownerId: body.ownerId || '',
+            rncDigits: body.rncDigits || '',
+            phoneDigits: body.phoneDigits || '',
+            bookingId: body.bookingId || '',
+            token: body.token || ''
+          },
+          {
+            title: body.title,
+            body: body.body,
+            url: body.url || '/index.html?tab=profile',
+            type: body.type || 'admin_broadcast',
+            tag: body.tag || 'gm-broadcast',
+            data: body.data || {}
+          }
+        );
+        return sendJson(res, 200, { ok: true, push: pushRes });
+      }
+
+      /* 10. WEBHOOK DE CONCILIACIÓN ASÍNCRONA DE PASARELAS (FAIL-CLOSED) */
       if (method === 'POST' && rawPath === '/webhooks/payment') {
         const isStripe = Boolean(req.headers['stripe-signature'] && !req.headers['x-webhook-signature']);
         const sigHeader = req.headers['x-webhook-signature'] || req.headers['stripe-signature'] || '';
@@ -396,5 +499,67 @@ exports.api = onRequest(
       console.error('[Green Mile API Error]', rawPath, err);
       return sendJson(res, 500, { ok: false, error: err.message || 'Error interno del servidor.' });
     }
+  }
+);
+
+/* ============================================================================
+ * TRIGGERS AUTOMÁTICOS DE FIRESTORE -> PUSH EN TELÉFONO Y PANTALLA BLOQUEADA
+ * ============================================================================ */
+
+exports.onBookingCreated = onDocumentCreated(
+  { document: 'bookings/{bookingId}', region: 'us-central1' },
+  async (event) => {
+    const snap = event.data;
+    if (!snap) return;
+    await notifyPushBookingCreated(db, event.params.bookingId, snap.data() || {}).catch((err) => {
+      console.warn('[Push onBookingCreated]', err.message);
+    });
+  }
+);
+
+exports.onBookingUpdated = onDocumentUpdated(
+  { document: 'bookings/{bookingId}', region: 'us-central1' },
+  async (event) => {
+    if (!event.data) return;
+    const before = event.data.before.data() || {};
+    const after = event.data.after.data() || {};
+    await notifyPushBookingStatus(db, event.params.bookingId, before, after).catch((err) => {
+      console.warn('[Push onBookingUpdated]', err.message);
+    });
+  }
+);
+
+exports.onTrackingWritten = onDocumentWritten(
+  { document: 'tracking/{bookingId}', region: 'us-central1' },
+  async (event) => {
+    if (!event.data || !event.data.after.exists) return;
+    const before = event.data.before.exists ? (event.data.before.data() || {}) : {};
+    const after = event.data.after.data() || {};
+    await notifyPushTrackingStatus(db, event.params.bookingId, before.status || '', after).catch((err) => {
+      console.warn('[Push onTrackingWritten]', err.message);
+    });
+  }
+);
+
+exports.onImportRequestWritten = onDocumentWritten(
+  { document: 'import_requests/{reqId}', region: 'us-central1' },
+  async (event) => {
+    if (!event.data || !event.data.after.exists) return;
+    const before = event.data.before.exists ? (event.data.before.data() || {}) : null;
+    const after = event.data.after.data() || {};
+    await notifyPushImportEvent(db, event.params.reqId, before, after).catch((err) => {
+      console.warn('[Push onImportRequestWritten]', err.message);
+    });
+  }
+);
+
+exports.onProductChatCreated = onDocumentCreated(
+  { document: 'product_chats/{msgId}', region: 'us-central1' },
+  async (event) => {
+    const snap = event.data;
+    if (!snap) return;
+    await notifyPushProductChat(db, event.params.msgId, snap.data() || {}).catch((err) => {
+      console.warn('[Push onProductChatCreated]', err.message);
+    });
   }
 );

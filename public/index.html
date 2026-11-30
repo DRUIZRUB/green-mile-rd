@@ -1629,6 +1629,7 @@
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
               <a class="btn btn-primary" href="./tracking.html" style="padding:8px 13px; font-size:12px; text-decoration:none;">🗺️ Ver Mapa en Vivo</a>
+              <button class="btn btn-ghost" id="btnTogglePush" onclick="handleTogglePushNotifications()" style="padding:8px 13px; font-size:12px; background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.28);">🔔 Activar Alertas Push</button>
               <button class="btn btn-ghost" id="btnInstallPwa" onclick="handleInstallPwa()" style="display:none; padding:8px 13px; font-size:12px; background:#059669; color:#fff; border-color:transparent;">📲 Instalar App</button>
             </div>
           </div>
@@ -2810,9 +2811,12 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-storage-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
   <script src="js/catalog-data.js?v=20261122-11"></script>
   <script src="js/firebase-config.js?v=20261122-11"></script>
   <script src="js/native-bridge.js?v=20261122-11"></script>
+  <script src="js/api-client.js?v=20261130-1"></script>
+  <script src="js/push-notifications.js?v=20261130-1"></script>
   <script src="js/dgii-validator.js?v=20261122-11"></script>
   <script src="js/billing-engine.js?v=20261122-11"></script>
   <script src="js/import-engine.js?v=20261122-11"></script>
@@ -2937,6 +2941,43 @@
       const accepted = await window.GM_NATIVE.promptInstallPwa();
       syncInstallPwaButton();
       if (accepted) toast('📲 Green Mile RD instalada en tu dispositivo');
+    }
+
+    function syncPushButton() {
+      const btn = document.getElementById('btnTogglePush');
+      if (!btn || !window.GM_PUSH) return;
+      const st = window.GM_PUSH.getStatus();
+      if (st.enabled) {
+        btn.textContent = '🔔 Alertas Push Activas';
+        btn.style.background = '#059669';
+        btn.style.borderColor = 'transparent';
+      } else {
+        btn.textContent = '🔔 Activar Alertas Push';
+        btn.style.background = 'rgba(255,255,255,0.14)';
+        btn.style.borderColor = 'rgba(255,255,255,0.28)';
+      }
+    }
+    window.addEventListener('gm-push-status-changed', syncPushButton);
+    window.addEventListener('load', syncPushButton);
+    async function handleTogglePushNotifications() {
+      if (!window.GM_PUSH) return;
+      const st = window.GM_PUSH.getStatus();
+      if (st.enabled) {
+        const testRes = await window.GM_PUSH.sendTestPush({
+          title: '🔔 Alertas Push Activas — Green Mile RD',
+          body: 'Recibirás avisos de tus reservas, facturas e-CF y tracking GPS incluso con la pantalla apagada.'
+        });
+        toast(testRes && testRes.ok ? '🔔 Alerta de prueba enviada a tu dispositivo' : '✓ Tus alertas push ya están activas en este dispositivo');
+        return;
+      }
+      toast('⏳ Activando notificaciones en tu dispositivo…');
+      const res = await window.GM_PUSH.enable();
+      syncPushButton();
+      if (res && res.ok) {
+        toast('🔔 ¡Notificaciones push activadas! Recibirás alertas fuera de pantalla.');
+      } else {
+        toast((res && res.error) || 'No se pudieron activar las notificaciones push.');
+      }
     }
 
     function toast(msg) {
