@@ -2082,6 +2082,76 @@
         </div>
       </div>
 
+      <!-- PANEL DE NOTIFICACIONES PUSH (TELÉFONO + PANTALLA BLOQUEADA / SEGUNDO PLANO) -->
+      ${(() => {
+        const pushSt = (window.GM_PUSH && window.GM_PUSH.getStatus) ? window.GM_PUSH.getStatus() : { enabled: false, supported: false, platform: 'web' };
+        return `
+          <div class="panel" id="pushNotificationsPanel">
+            <div class="panel-head">
+              <div>
+                <h3>🔔 Notificaciones Push (Teléfono y Pantalla Bloqueada)</h3>
+                <p>Alertas automáticas en Android, iOS y PWA móvil fuera de pantalla para reservas, pagos, tracking GPS, importaciones y chats</p>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span class="pill ${pushSt.enabled ? 'pill-ok' : 'pill-warn'}">
+                  ${pushSt.enabled ? '● Activas en este dispositivo' : '● Inactivas en este dispositivo'}
+                </span>
+                <button type="button" class="btn btn-primary btn-sm" onclick="window.GM_ADMIN.toggleAdminPush()">
+                  ${pushSt.enabled ? '🔕 Desactivar aquí' : '🔔 Activar en este teléfono'}
+                </button>
+                <button type="button" class="btn btn-navy btn-sm" onclick="window.GM_ADMIN.sendTestAdminPush()">🧪 Enviar Prueba</button>
+              </div>
+            </div>
+            <div class="panel-body">
+              <form onsubmit="window.GM_ADMIN.savePushVapidKey(event)" style="background:#F8FAFC; border:1px solid var(--border); border-radius:12px; padding:12px 14px; margin-bottom:14px;">
+                <div class="f-grid" style="grid-template-columns:1fr auto; align-items:end;">
+                  <div class="f-field">
+                    <label for="cfgFcmVapidKey">Clave Pública Web Push (VAPID) de Firebase Cloud Messaging</label>
+                    <div class="f-box">
+                      <input type="text" id="cfgFcmVapidKey" value="${esc(c.fcmVapidKey || '')}" placeholder="Ej: BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U" />
+                    </div>
+                  </div>
+                  <div>
+                    <button type="submit" class="btn btn-primary btn-sm" style="height:40px;">💾 Guardar VAPID</button>
+                  </div>
+                </div>
+                <div style="margin-top:8px; font-size:11.5px; color:#475569; line-height:1.45;">
+                  📱 <strong>Cómo obtenerla:</strong> Firebase Console → Configuración del proyecto → <strong>Cloud Messaging</strong> → <strong>Certificados de notificaciones push web</strong> → Generar par de claves. Esta clave es <strong>pública</strong> y permite recibir push en navegadores y PWA (Android Chrome / iOS 16.4+ instalada). En apps nativas Capacitor Android/iOS se usa FCM/APNs automáticamente.
+                </div>
+              </form>
+
+              <form onsubmit="window.GM_ADMIN.sendBroadcastPush(event)" style="background:#FFF7ED; border:1px solid #FED7AA; border-radius:12px; padding:12px 14px;">
+                <div style="font-size:12.5px; font-weight:800; color:#9A3412; margin-bottom:10px;">📣 Enviar Notificación Push Manual</div>
+                <div class="f-grid">
+                  <div class="f-field">
+                    <label for="pushAudience">Destinatarios</label>
+                    <div class="f-box">
+                      <select id="pushAudience">
+                        <option value="all">Todos los dispositivos registrados</option>
+                        <option value="admins">Solo Administradores</option>
+                        <option value="owners">Solo Propietarios de Flota</option>
+                        <option value="contractors">Solo Contratistas / Clientes</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="f-field">
+                    <label for="pushTitle">Título</label>
+                    <div class="f-box"><input type="text" id="pushTitle" placeholder="Ej: Nueva disponibilidad de excavadoras" required /></div>
+                  </div>
+                  <div class="f-field full">
+                    <label for="pushBody">Mensaje (aparece en pantalla bloqueada)</label>
+                    <div class="f-box"><input type="text" id="pushBody" placeholder="Ej: Ya tenemos equipos CAT disponibles en Santo Domingo y Punta Cana." required /></div>
+                  </div>
+                </div>
+                <div style="margin-top:10px; display:flex; justify-content:flex-end;">
+                  <button type="submit" class="btn btn-primary btn-sm">🚀 Enviar Push Ahora</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        `;
+      })()}
+
       <div class="panel">
         <div class="panel-head">
           <div>
@@ -2555,6 +2625,107 @@
     toast('💾 Respaldo administrativo completo descargado');
   }
 
+  function syncAdminPushTopbarBtn() {
+    const btn = document.getElementById('btnAdminPush');
+    if (!btn || !window.GM_PUSH) return;
+    const st = window.GM_PUSH.getStatus();
+    btn.textContent = st.enabled ? '🔔 Push Activo' : '🔔 Alertas Push';
+  }
+  window.addEventListener('gm-push-status-changed', () => {
+    syncAdminPushTopbarBtn();
+    if (activeSection === 'config') renderSection();
+  });
+  window.addEventListener('load', syncAdminPushTopbarBtn);
+
+  async function toggleAdminPush() {
+    if (!window.GM_PUSH) {
+      toast('Módulo de notificaciones push no cargado.');
+      return;
+    }
+    const st = window.GM_PUSH.getStatus();
+    if (st.enabled) {
+      await window.GM_PUSH.disable();
+      syncAdminPushTopbarBtn();
+      if (activeSection === 'config') renderSection();
+      toast('🔕 Notificaciones push desactivadas en este dispositivo');
+      return;
+    }
+    toast('⏳ Activando alertas push de administrador…');
+    const res = await window.GM_PUSH.enable({
+      role: 'admin',
+      isAdmin: true,
+      adminPin: adminConfig.adminPin || '2026',
+      vapidKey: adminConfig.fcmVapidKey || ''
+    });
+    syncAdminPushTopbarBtn();
+    if (activeSection === 'config') renderSection();
+    if (res && res.ok) {
+      toast('🔔 ¡Alertas push activadas! Recibirás notificaciones incluso fuera de pantalla.');
+    } else {
+      toast((res && res.error) || 'No se pudieron activar las notificaciones push.');
+    }
+  }
+
+  function savePushVapidKey(e) {
+    e.preventDefault();
+    const key = (document.getElementById('cfgFcmVapidKey')?.value || '').trim();
+    adminConfig = Object.assign({}, adminConfig, { fcmVapidKey: key });
+    BILL.saveAdminConfigLocal(adminConfig);
+    if (window.GM_PUSH && window.GM_PUSH.setVapidKey) {
+      window.GM_PUSH.setVapidKey(key);
+    }
+    toast(key ? '✓ Clave VAPID Web Push guardada en Firestore' : 'Clave VAPID eliminada');
+    renderSection();
+  }
+
+  async function sendTestAdminPush() {
+    if (!window.GM_PUSH) return;
+    toast('⏳ Enviando notificación de prueba…');
+    const res = await window.GM_PUSH.sendTestPush({
+      title: '🔔 Prueba Push Admin — Green Mile RD',
+      body: 'Confirmado: las alertas en el teléfono y pantalla bloqueada funcionan correctamente.',
+      url: '/admin.html',
+      adminPin: adminConfig.adminPin || '2026'
+    });
+    if (res && res.ok) {
+      const sent = res.push && typeof res.push.sent === 'number' ? res.push.sent : 1;
+      toast(sent > 0 ? `✓ Push de prueba enviado (${sent} dispositivo${sent === 1 ? '' : 's'})` : '⚠️ No hay dispositivos admin activos registrados aún');
+    } else {
+      toast((res && res.error) || 'No se pudo enviar la prueba push.');
+    }
+  }
+
+  async function sendBroadcastPush(e) {
+    e.preventDefault();
+    if (!API || !API.sendAdminPush) {
+      toast('Cliente API no disponible.');
+      return;
+    }
+    const audience = document.getElementById('pushAudience')?.value || 'all';
+    const title = (document.getElementById('pushTitle')?.value || '').trim();
+    const body = (document.getElementById('pushBody')?.value || '').trim();
+    if (!title || !body) return;
+
+    toast('⏳ Enviando notificación push…');
+    const res = await API.sendAdminPush({
+      audience,
+      title,
+      body,
+      url: '/index.html?tab=profile',
+      adminPin: adminConfig.adminPin || '2026'
+    });
+    if (res && res.ok) {
+      const sent = (res.push && res.push.sent) || 0;
+      toast(sent > 0 ? `🚀 Push enviado a ${sent} dispositivo(s)` : '⚠️ No había dispositivos activos en esa audiencia');
+      const tEl = document.getElementById('pushTitle');
+      const bEl = document.getElementById('pushBody');
+      if (tEl) tEl.value = '';
+      if (bEl) bEl.value = '';
+    } else {
+      toast((res && res.error) || 'Error enviando notificación push.');
+    }
+  }
+
   /* =========================================================
      INICIALIZACIÓN Y SINCRONIZACIÓN CLOUD FIRESTORE
      ========================================================= */
@@ -2566,6 +2737,10 @@
     closeModal,
     refreshBackendHealth,
     saveBackendUrl,
+    toggleAdminPush,
+    savePushVapidKey,
+    sendTestAdminPush,
+    sendBroadcastPush,
     seedDemoOperations,
     jumpToOrdersFilter,
     setOrderFilter,

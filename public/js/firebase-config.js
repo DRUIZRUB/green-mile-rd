@@ -28,6 +28,9 @@
         list.unshift(idStr);
         localStorage.setItem(GUEST_BOOKINGS_KEY, JSON.stringify(list.slice(0, 60)));
       }
+      if (global.GM_PUSH && typeof global.GM_PUSH.syncContext === 'function') {
+        global.GM_PUSH.syncContext({ bookingId: idStr }).catch(() => {});
+      }
     } catch (_) {}
   }
 
@@ -111,6 +114,14 @@
       role: normalizeRole(owner.role, 'owner')
     };
     localStorage.setItem(OWNER_SESSION_KEY, JSON.stringify(safeSession));
+    if (global.GM_PUSH && typeof global.GM_PUSH.syncContext === 'function') {
+      global.GM_PUSH.syncContext({
+        role: safeSession.role,
+        ownerId: safeSession.id,
+        rncDigits: safeSession.rncDigits,
+        phoneDigits: safeSession.phone
+      }).catch(() => {});
+    }
     return safeSession;
   }
 

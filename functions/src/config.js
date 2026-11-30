@@ -171,6 +171,9 @@ function getConfig() {
         token: env('WHATSAPP_TOKEN', ''),
         phoneNumberId: env('WHATSAPP_PHONE_NUMBER_ID', ''),
         adminPhone: env('WHATSAPP_ADMIN_PHONE', '18095550100')
+      },
+      push: {
+        fcmVapidKey: env('FCM_VAPID_KEY', '')
       }
     }
   };
@@ -254,7 +257,9 @@ function getPublicHealthStatus() {
     notifications: {
       emailProvider: cfg.notifications.emailProvider,
       emailReady: isEmailConfigured(cfg),
-      whatsappReady: isWhatsAppConfigured(cfg)
+      whatsappReady: isWhatsAppConfigured(cfg),
+      pushReady: true,
+      webPushVapidConfigured: Boolean(cfg.notifications.push.fcmVapidKey)
     },
     security: {
       webhookSecretConfigured: Boolean(cfg.payment.webhookSecret || cfg.payment.stripe.webhookSecret),
