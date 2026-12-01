@@ -81,6 +81,12 @@ jobs:
           npm --prefix functions ci --omit=dev --no-audit --no-fund
           node scripts/deploy-firestore-rules.mjs
 
+      - name: Deploy Cloud Functions (API + Push Triggers)
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-sa.json
+          PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || 'studio-8139121026-17b90' }}
+        run: npx --yes firebase-tools deploy --only functions --project "$PROJECT_ID" --non-interactive --force
+
       - name: Clean up credentials
         if: always()
         run: rm -f "$RUNNER_TEMP/firebase-sa.json"
